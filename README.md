@@ -1,48 +1,40 @@
-[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/0)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/0)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/1)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/1)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/2)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/2)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/3)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/3)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/4)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/4)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/5)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/5)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/6)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/6)[![](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/images/7)](https://sourcerer.io/fame/juanro49/juanro49/rtl88x2ce-dkms/links/7)
+# RTL8822CE Wi-Fi Direct for Linux 7.3
 
-# RTL88x2CE dkms module driver
+An experimental Linux driver fork for the Realtek RTL8822CE PCIe adapter (`10ec:c822`). It adapts the upstream driver's dedicated Wi-Fi Direct interface to Linux 7.3. Miracast discovery with GNOME Network Displays is the initial use case.
 
-Download complete driver package with guides [from this repo](https://github.com/XAIOThaifeng/realtek-linux/tree/master/RTL8822CE).
+## Test status
 
-## Instalación
+- Built and loaded on Ubuntu 26.10 with kernel `7.3.0-11-generic`.
+- NetworkManager created `p2p-dev-wlp1s0`, and the desktop reconnected to its regular Wi-Fi network.
+- Fire TV Stick discovery and end-to-end Miracast streaming remain unverified. The test also logged a kernel warning in `cfg80211_ch_switch_notify`.
 
-### [PatoJAD Repo](https://patojad.com.ar/repositorio/) (desactualizado)
-```
-echo 'deb https://gitlab.com/patojad/repository/raw/patojad/debs/ patojad main
-' | sudo tee /etc/apt/sources.list.d/patojad.list
-wget -qO - https://gitlab.com/LynxOS/repository/raw/lynxos/LynxPub.gpg | apt-key add -
-sudo apt update
-sudo apt install rtl88x2ce-dkms
-```
+## Build
 
-### Paquete deb
-```
-wget https://github.com/juanro49/rtl88x2ce-dkms/releases/download/5.7.3_35403_20210523/rtl88x2ce-dkms_35403_amd64.deb
-sudo dpkg -i rtl88x2ce-dkms_35403_amd64.deb
+Install `build-essential`, `bc` and the headers for the target kernel. From the repository root, run:
+
+```sh
+make -j"$(nproc)" KVER="$(uname -r)" src="$PWD" CONFIG_BR_EXT=n \
+  USER_EXTRA_CFLAGS="-DRTW_P2P_GROUP_INTERFACE=1 -DCONFIG_CONCURRENT_MODE"
+modinfo -F vermagic ./rtl88x2ce.ko
 ```
 
-### Desde código fuente
+This builds `rtl88x2ce.ko` with the dedicated P2P interface enabled and the optional legacy bridge extension disabled. The module's version magic should start with the kernel version you intend to test. With Secure Boot enabled, sign the module with a key trusted by your kernel before loading it. [Ubuntu Secure Boot documentation](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/)
+
+## Test for one boot
+
+Run this from a local terminal. Swapping drivers briefly drops Wi-Fi. These commands assume the adapter is currently using the stock `rtw88_8822ce` driver.
+
+```sh
+sudo modprobe cfg80211 &&
+sudo modprobe -r rtw88_8822ce &&
+  { sudo insmod ./rtl88x2ce.ko || sudo modprobe rtw88_8822ce; }
+
+lspci -nnk
+nmcli device
 ```
-git clone https://github.com/juanro49/rtl88x2ce-dkms.git
-sudo cp rtl88x2ce-dkms/rtw88_blacklist.conf /etc/modprobe.d/rtw88_blacklist.conf
-sudo mkdir /usr/src/rtl88x2ce-35403
-sudo cp -Rv rtl88x2ce-dkms/* /usr/src/rtl88x2ce-35403/
-sudo dkms add -m rtl88x2ce -v 35403
-sudo dkms build -m rtl88x2ce -v 35403
-sudo dkms install -m rtl88x2ce -v 35403
-```
 
-## Iniciar módulo
+Confirm that `rtl88x2ce` is in use for the Realtek card and that NetworkManager lists a device of type `wifi-p2p`. With the receiver in Miracast mode, launch `G_MESSAGES_DEBUG=all gnome-network-displays` to see discovery details. Reboot to return to the stock driver after this temporary test. [GNOME Network Displays troubleshooting](https://github.com/GNOME/gnome-network-displays#debugging)
 
-`sudo modprobe rtl88x2ce`
+## Upstream and license
 
-
-Driver testeado en:
-
-[MSI Alpha 15](https://plume.nogafam.es/~/ElBlogDeJuanro/Review%20portatil%20MSI%20Alpha%2015%20A3DDK) con [SparkyLinux Rolling](https://sparkylinux.org/)
-
-Network controller: Realtek Semiconductor Co., Ltd. RTL8822CE 802.11ac PCIe Wireless Network Adapter
-
-## Donaciones
-[<img src="https://coindrop.to/embed-button.png" border-radius="10px" height="57" width="200px" alt="Coindrop.to me">](https://coindrop.to/juanro49) [<img alt="Donate using Liberapay" border-radius="10px" height="57" width="200px" src="https://liberapay.com/assets/widgets/donate.svg">](https://liberapay.com/juanro49/donate) [<img src="https://cesium.duniter.io/img/duniter_button.svg" border-radius="10px" height="57" width="200px" alt="moneda libre G1">](https://cesium.duniter.io/api/#/v1/payment/5eETo8btrVGYTTyC5nAvqCPmLBok4aRLhxiGP7dy3Wqw?comment=Donaci%C3%B3n%20github)
-
+Based on [juanro49/rtl88x2ce-dkms](https://github.com/juanro49/rtl88x2ce-dkms). The original documentation is available in the [upstream README](https://github.com/juanro49/rtl88x2ce-dkms/blob/477ecdf/README.md). See [LICENSE](LICENSE).
