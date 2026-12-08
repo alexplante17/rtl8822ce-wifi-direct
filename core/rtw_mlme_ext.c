@@ -21,6 +21,16 @@
 #include <hal_data.h>
 
 
+/* Optional peer-specific tracing for group formation diagnostics. */
+static u8 trace_peer[ETH_ALEN];
+static unsigned int trace_peer_len;
+module_param_array(trace_peer, byte, &trace_peer_len, 0444);
+
+static bool tracing_peer(const u8 *addr)
+{
+	return addr && trace_peer_len == ETH_ALEN && ether_addr_equal_unaligned(addr, trace_peer);
+}
+
 struct mlme_handler mlme_sta_tbl[] = {
 	{WIFI_ASSOCREQ,		"OnAssocReq",	&OnAssocReq},
 	{WIFI_ASSOCRSP,		"OnAssocRsp",	&OnAssocRsp},
@@ -1274,6 +1284,11 @@ void mgt_dispatcher(_adapter *padapter, union recv_frame *precv_frame)
 	if (GetFrameType(pframe) != WIFI_MGT_TYPE) {
 		return;
 	}
+
+	if (tracing_peer(get_addr2_ptr(pframe)))
+		pr_info("rtl8822ce-peer rx iface=%u port=%u ch=%u subtype=0x%02x da=%pM\n",
+			padapter->iface_id, get_hw_port(padapter), rtw_get_oper_ch(padapter),
+			get_frame_sub_type(pframe), GetAddr1Ptr(pframe));
 
 	/* receive the frames that ra(a1) is my address or ra(a1) is bc address. */
 	if (!_rtw_memcmp(GetAddr1Ptr(pframe), adapter_mac_addr(padapter), ETH_ALEN) &&
@@ -8078,6 +8093,10 @@ void issue_probersp(_adapter *padapter, unsigned char *da, u8 is_valid_p2p_probe
 	struct wifidirect_info	*pwdinfo = &(padapter->wdinfo);
 #endif /* CONFIG_P2P */
 
+	if (tracing_peer(da))
+		pr_info("rtl8822ce-peer probe-response requested iface=%u port=%u ch=%u\n",
+			padapter->iface_id, get_hw_port(padapter), rtw_get_oper_ch(padapter));
+
 	/* RTW_INFO("%s\n", __FUNCTION__); */
 
 	if (da == NULL)
@@ -8327,8 +8346,28 @@ void issue_probersp(_adapter *padapter, unsigned char *da, u8 is_valid_p2p_probe
 	pframe = rtw_hal_set_8812a_vendor_ie(padapter, pframe, &pattrib->pktlen);
 #endif/*CONFIG_RTL8812A*/
 
+#if defined(CONFIG_IOCTL_CFG80211) && defined(CONFIG_AP_MODE) && defined(CONFIG_P2P) && LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+	if (padapter->rtw_wdev->iftype == NL80211_IFTYPE_P2P_GO &&
+	    pattrib->pktlen >= pattrib->hdrlen + _FIXED_IE_LENGTH_ &&
+	    pattrib->pktlen <= MAX_XMIT_EXTBUF_SZ - TXDESC_OFFSET) {
+		size_t off = pattrib->hdrlen + _FIXED_IE_LENGTH_;
+		pattrib->pktlen += rtw_go_append_missing_ies(padapter, (u8 *)pwlanhdr + off,
+			pattrib->pktlen - off, MAX_XMIT_EXTBUF_SZ - TXDESC_OFFSET - pattrib->pktlen);
+	}
+#endif
 	pattrib->last_txcmdsz = pattrib->pktlen;
 
+
+	if (tracing_peer(da) && pattrib->pktlen >= pattrib->hdrlen + _FIXED_IE_LENGTH_) {
+		u8 *ies = (u8 *)pwlanhdr + pattrib->hdrlen + _FIXED_IE_LENGTH_;
+		int len = pattrib->pktlen - pattrib->hdrlen - _FIXED_IE_LENGTH_;
+
+		pr_info("rtl8822ce-peer probe-response built sa=%pM bssid=%pM len=%u wps=%d p2p=%d wfd=%d\n",
+			pwlanhdr->addr2, pwlanhdr->addr3, pattrib->pktlen,
+			!!rtw_get_wps_ie(ies, len, NULL, NULL),
+			!!rtw_get_p2p_ie(ies, len, NULL, NULL),
+			!!rtw_get_wfd_ie(ies, len, NULL, NULL));
+	}
 
 	dump_mgntframe(padapter, pmgntframe);
 

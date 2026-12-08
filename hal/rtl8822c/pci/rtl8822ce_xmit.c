@@ -692,6 +692,10 @@ s32 rtl8822ce_dump_xframe(_adapter *padapter, struct xmit_frame *pxmitframe)
 		/* Please comment here */
 		wmb();
 		fill_txbd_own(padapter, txbd, ff_hwaddr, ptx_ring);
+		if (ff_hwaddr == MGT_QUEUE_INX)
+			pr_info("rtl8822ce-diag submit iface=%u port=%u pending=%u free_ext=%u\n",
+				padapter->iface_id, get_hw_port(padapter), ptx_ring->qlen,
+				pxmitpriv->free_xmit_extbuf_cnt);
 
 #ifdef DBG_TXBD_DESC_DUMP
 		if (pxmitpriv->dump_txbd_desc)
@@ -1508,6 +1512,10 @@ void rtl8822ce_tx_isr(PADAPTER Adapter, int prio)
 		pxmitbuf = rtl8822ce_dequeue_xmitbuf(ring);
 
 		if (pxmitbuf) {
+			if (prio == MGT_QUEUE_INX)
+				pr_info("rtl8822ce-diag complete iface=%u port=%u pending=%u free_ext_before_return=%u\n",
+					pxmitbuf->padapter->iface_id, get_hw_port(pxmitbuf->padapter),
+					ring->qlen, pxmitbuf->padapter->xmitpriv.free_xmit_extbuf_cnt);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
 			dma_unmap_single(&pdvobjpriv->ppcidev->dev,
 				GET_TX_BD_PHYSICAL_ADDR0_LOW(tx_desc),
@@ -1581,6 +1589,10 @@ void rtl8822ce_tx_isr_polling(PADAPTER Adapter, int prio)
 		pxmitbuf = rtl8822ce_dequeue_xmitbuf(ring);
 
 		if (pxmitbuf) {
+			if (prio == MGT_QUEUE_INX)
+				pr_info("rtl8822ce-diag complete iface=%u port=%u pending=%u free_ext_before_return=%u\n",
+					pxmitbuf->padapter->iface_id, get_hw_port(pxmitbuf->padapter),
+					ring->qlen, pxmitbuf->padapter->xmitpriv.free_xmit_extbuf_cnt);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
 			dma_unmap_single(&pdvobjpriv->ppcidev->dev,
 				GET_TX_BD_PHYSICAL_ADDR0_LOW(tx_desc),
@@ -1663,6 +1675,10 @@ void rtl8822ce_tx_isr(PADAPTER Adapter, int prio)
 
 		pxmitbuf = rtl8822ce_dequeue_xmitbuf(ring);
 		if (pxmitbuf) {
+			if (prio == MGT_QUEUE_INX)
+				pr_info("rtl8822ce-diag complete iface=%u port=%u pending=%u free_ext_before_return=%u\n",
+					pxmitbuf->padapter->iface_id, get_hw_port(pxmitbuf->padapter),
+					ring->qlen, pxmitbuf->padapter->xmitpriv.free_xmit_extbuf_cnt);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
 			dma_unmap_single(&pdvobjpriv->ppcidev->dev,
 				 GET_TX_BD_PHYSICAL_ADDR0_LOW(tx_desc),

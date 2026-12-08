@@ -1,12 +1,13 @@
 # RTL8822CE Wi-Fi Direct for Linux 7.3
 
-An experimental Linux driver fork for the Realtek RTL8822CE PCIe adapter (`10ec:c822`). It adapts the upstream driver's dedicated Wi-Fi Direct interface to Linux 7.3. Miracast discovery with GNOME Network Displays is the initial use case.
+An experimental Linux driver fork for the Realtek RTL8822CE PCIe adapter (`10ec:c822`). It adapts the upstream driver's dedicated Wi-Fi Direct interface to Linux 7.3. The group owner includes the Wi-Fi Direct and Wi-Fi Display information supplied by cfg80211 in its probe responses.
 
 ## Test status
 
 - Built and loaded on Ubuntu 26.10 with kernel `7.3.0-11-generic`.
 - NetworkManager created `p2p-dev-wlp1s0`, and the desktop reconnected to its regular Wi-Fi network.
-- Fire TV Stick discovery and end-to-end Miracast streaming remain unverified. The test also logged a kernel warning in `cfg80211_ch_switch_notify`.
+- A Fire TV Stick paired and displayed the Ubuntu desktop using GNOME Network Displays 0.99.0-5. The session selected 1920×1080 at 30 fps. The desktop was disconnected from its regular Wi-Fi network and idle power saving was disabled with `rtw_ips_mode=0`.
+- The application window became unresponsive during playback and logged repeated GTK errors. An earlier driver test logged a kernel warning in `cfg80211_ch_switch_notify`. This experimental build includes verbose management-frame diagnostics.
 
 ## Build
 
@@ -27,13 +28,13 @@ Run this from a local terminal. Swapping drivers briefly drops Wi-Fi. These comm
 ```sh
 sudo modprobe cfg80211 &&
 sudo modprobe -r rtw88_8822ce &&
-  { sudo insmod ./rtl88x2ce.ko || sudo modprobe rtw88_8822ce; }
+  { sudo insmod ./rtl88x2ce.ko rtw_ips_mode=0 || sudo modprobe rtw88_8822ce; }
 
 lspci -nnk
 nmcli device
 ```
 
-Confirm that `rtl88x2ce` is in use for the Realtek card and that NetworkManager lists a device of type `wifi-p2p`. With the receiver in Miracast mode, launch `G_MESSAGES_DEBUG=all gnome-network-displays` to see discovery details. Reboot to return to the stock driver after this temporary test. [GNOME Network Displays troubleshooting](https://github.com/GNOME/gnome-network-displays#debugging)
+Confirm that `rtl88x2ce` is in use for the Realtek card and that NetworkManager lists a device of type `wifi-p2p`. To reproduce the tested setup, disconnect the desktop from its regular Wi-Fi network while leaving the radio enabled. Put the Fire TV Stick in Display Mirroring mode, open GNOME Network Displays, and select the receiver. Reboot to return to the stock driver after this temporary test. [GNOME Network Displays troubleshooting](https://github.com/GNOME/gnome-network-displays#debugging)
 
 ## Upstream and license
 

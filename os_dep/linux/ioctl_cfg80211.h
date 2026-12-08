@@ -157,6 +157,8 @@ struct rtw_wdev_priv {
 
 	u8 p2p_enabled;
 	systime probe_resp_ie_update_time;
+	u16 go_reply_len;
+	u8 go_reply_ies[768];
 
 	u8 provdisc_req_issued;
 
@@ -343,6 +345,9 @@ void rtw_cfg80211_external_auth_request(_adapter *padapter, union recv_frame *rf
 void rtw_cfg80211_external_auth_status(struct wiphy *wiphy, struct net_device *dev,
 	struct rtw_external_auth_params *params);
 
+#if defined(CONFIG_P2P) && defined(CONFIG_AP_MODE) && LINUX_VERSION_CODE >= KERNEL_VERSION(3, 4, 0)
+size_t rtw_go_append_missing_ies(_adapter *adapter, u8 *ies, size_t len, size_t room);
+#endif
 int rtw_cfg80211_set_mgnt_wpsp2pie(struct net_device *net, char *buf, int len, int type);
 
 bool rtw_cfg80211_pwr_mgmt(_adapter *adapter);

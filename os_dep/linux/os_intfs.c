@@ -1821,7 +1821,7 @@ void rtw_os_ndev_free(_adapter *adapter)
 	}
 }
 
-int rtw_os_ndev_register(_adapter *adapter, const char *name)
+int rtw_os_ndev_register(_adapter *adapter, const char *name, bool from_cfg80211)
 {
 	struct dvobj_priv *dvobj = adapter_to_dvobj(adapter);
 	int ret = _SUCCESS;
@@ -1857,6 +1857,12 @@ int rtw_os_ndev_register(_adapter *adapter, const char *name)
 
 	/* Tell the network stack we exist */
 
+#if defined(CONFIG_IOCTL_CFG80211) && LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+	/* The cfg80211 virtual-interface callback already holds the wiphy lock. */
+	if (from_cfg80211)
+		ret = (cfg80211_register_netdevice(ndev) == 0) ? _SUCCESS : _FAIL;
+	else
+#endif
 	if (rtnl_lock_needed)
 		ret = (register_netdev(ndev) == 0) ? _SUCCESS : _FAIL;
 	else
@@ -1885,7 +1891,7 @@ exit:
 	return ret;
 }
 
-void rtw_os_ndev_unregister(_adapter *adapter)
+void rtw_os_ndev_unregister(_adapter *adapter, bool from_cfg80211)
 {
 	struct net_device *netdev = NULL;
 
@@ -1904,6 +1910,11 @@ void rtw_os_ndev_unregister(_adapter *adapter)
 		struct dvobj_priv *dvobj = adapter_to_dvobj(adapter);
 		u8 rtnl_lock_needed = rtw_rtnl_lock_needed(dvobj);
 
+#if defined(CONFIG_IOCTL_CFG80211) && LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+		if (from_cfg80211)
+			cfg80211_unregister_netdevice(netdev);
+		else
+#endif
 		if (rtnl_lock_needed)
 			unregister_netdev(netdev);
 		else
@@ -1933,18 +1944,22 @@ void rtw_os_ndev_unregister(_adapter *adapter)
  * rtw_os_ndev_init - Allocate and register OS layer net device and relating structures for @adapter
  * @adapter: the adapter on which this function applies
  * @name: the requesting net device name
+ * @iftype: the interface type requested by cfg80211
  *
  * Returns:
  * _SUCCESS or _FAIL
  */
-int rtw_os_ndev_init(_adapter *adapter, const char *name)
+int rtw_os_ndev_init(_adapter *adapter, const char *name, int iftype)
 {
 	int ret = _FAIL;
 
 	if (rtw_os_ndev_alloc(adapter) != _SUCCESS)
 		goto exit;
 
-	if (rtw_os_ndev_register(adapter, name) != _SUCCESS)
+#ifdef CONFIG_IOCTL_CFG80211
+	adapter->rtw_wdev->iftype = iftype;
+#endif
+	if (rtw_os_ndev_register(adapter, name, true) != _SUCCESS)
 		goto os_ndev_free;
 
 	ret = _SUCCESS;
@@ -1962,7 +1977,7 @@ exit:
  */
 void rtw_os_ndev_deinit(_adapter *adapter)
 {
-	rtw_os_ndev_unregister(adapter);
+	rtw_os_ndev_unregister(adapter, false);
 	rtw_os_ndev_free(adapter);
 }
 
@@ -3330,7 +3345,7 @@ int rtw_os_ndevs_register(struct dvobj_priv *dvobj)
 			else
 				name = "wlan%d";
 
-			status = rtw_os_ndev_register(adapter, name);
+			status = rtw_os_ndev_register(adapter, name, false);
 
 			if (status != _SUCCESS) {
 				rtw_warn_on(1);
@@ -3343,7 +3358,7 @@ int rtw_os_ndevs_register(struct dvobj_priv *dvobj)
 		for (; i >= 0; i--) {
 			adapter = dvobj->padapters[i];
 			if (adapter)
-				rtw_os_ndev_unregister(adapter);
+				rtw_os_ndev_unregister(adapter, false);
 		}
 	}
 
@@ -3366,7 +3381,7 @@ void rtw_os_ndevs_unregister(struct dvobj_priv *dvobj)
 		if (adapter == NULL)
 			continue;
 
-		rtw_os_ndev_unregister(adapter);
+		rtw_os_ndev_unregister(adapter, false);
 	}
 
 #if defined(CONFIG_IOCTL_CFG80211)

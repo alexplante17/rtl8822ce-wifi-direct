@@ -4731,7 +4731,11 @@ static int rtw_cfg80211_add_monitor_if(_adapter *padapter, char *name, struct ne
 	mon_wdev->iftype = NL80211_IFTYPE_MONITOR;
 	mon_ndev->ieee80211_ptr = mon_wdev;
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+	ret = cfg80211_register_netdevice(mon_ndev);
+#else
 	ret = register_netdevice(mon_ndev);
+#endif
 	if (ret)
 		goto out;
 
@@ -4808,7 +4812,7 @@ static int
 			ret = -ENODEV;
 			break;
 		}
-		if (rtw_os_ndev_init(padapter, name) != _SUCCESS) {
+		if (rtw_os_ndev_init(padapter, name, type) != _SUCCESS) {
 			RTW_WARN("ndev init fail!\n");
 			ret = -ENODEV;
 			break;
@@ -4875,13 +4879,17 @@ static int cfg80211_rtw_del_virtual_intf(struct wiphy *wiphy,
 		pwdev_priv = adapter_wdev_data(adapter);
 
 		if (ndev == pwdev_priv->pmon_ndev) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+			cfg80211_unregister_netdevice(ndev);
+#else
 			unregister_netdevice(ndev);
+#endif
 			pwdev_priv->pmon_ndev = NULL;
 			pwdev_priv->ifname_mon[0] = '\0';
 			RTW_INFO(FUNC_NDEV_FMT" remove monitor ndev\n", FUNC_NDEV_ARG(ndev));
 		} else {
 			RTW_INFO(FUNC_NDEV_FMT" unregister ndev\n", FUNC_NDEV_ARG(ndev));
-			rtw_os_ndev_unregister(adapter);
+			rtw_os_ndev_unregister(adapter, true);
 		}
 	} else
 #if defined(CONFIG_P2P) && defined(RTW_DEDICATED_P2P_DEVICE)
@@ -5048,6 +5056,74 @@ static int	cfg80211_rtw_del_beacon(struct wiphy *wiphy, struct net_device *ndev)
 	return 0;
 }
 #else
+#ifdef CONFIG_P2P
+static DEFINE_SPINLOCK(go_reply_lock);
+
+static void rtw_go_cache_reply(_adapter *adapter, const struct cfg80211_beacon_data *b,
+			       bool starting)
+{
+	struct rtw_wdev_priv *priv = adapter_wdev_data(adapter);
+	const size_t hdr = offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
+	const u8 *ie = b->proberesp_ies;
+	size_t left = b->proberesp_ies_len;
+	size_t used = 0;
+
+	if (adapter->rtw_wdev->iftype != NL80211_IFTYPE_P2P_GO)
+		return;
+	if (!ie && b->probe_resp && b->probe_resp_len >= hdr) {
+		ie = b->probe_resp + hdr;
+		left = b->probe_resp_len - hdr;
+	}
+	if (!ie && !starting)
+		return;
+
+	spin_lock_bh(&go_reply_lock);
+	while (ie && left >= 2 && ie[1] + 2 <= left) {
+		size_t n = ie[1] + 2;
+
+		if (ie[0] == WLAN_EID_VENDOR_SPECIFIC && ie[1] >= 4 &&
+		    (!memcmp(ie + 2, P2P_OUI, 4) || !memcmp(ie + 2, WFD_OUI, 4))) {
+			if (n > sizeof(priv->go_reply_ies) - used) {
+				used = 0;
+				break;
+			}
+			memcpy(priv->go_reply_ies + used, ie, n);
+			used += n;
+		}
+		ie += n;
+		left -= n;
+	}
+	priv->go_reply_len = used;
+	spin_unlock_bh(&go_reply_lock);
+	RTW_INFO("GO probe-response vendor bytes cached=%zu extra=%zu template=%zu\n",
+		 used, b->proberesp_ies_len, b->probe_resp_len);
+}
+
+size_t rtw_go_append_missing_ies(_adapter *adapter, u8 *ies, size_t len, size_t room)
+{
+	struct rtw_wdev_priv *priv = adapter_wdev_data(adapter);
+	bool has_p2p = !!rtw_get_p2p_ie(ies, len, NULL, NULL);
+	bool has_wfd = !!rtw_get_wfd_ie(ies, len, NULL, NULL);
+	size_t pos, added = 0;
+
+	spin_lock_bh(&go_reply_lock);
+	if (priv->go_reply_len <= room) {
+		for (pos = 0; pos < priv->go_reply_len;) {
+			const u8 *ie = priv->go_reply_ies + pos;
+			size_t n = ie[1] + 2;
+
+			if (!memcmp(ie + 2, P2P_OUI, 4) ? !has_p2p : !has_wfd) {
+				memcpy(ies + len + added, ie, n);
+				added += n;
+			}
+			pos += n;
+		}
+	}
+	spin_unlock_bh(&go_reply_lock);
+	return added;
+}
+#endif
+
 static int cfg80211_rtw_start_ap(struct wiphy *wiphy, struct net_device *ndev,
 		struct cfg80211_ap_settings *settings)
 {
@@ -5071,6 +5147,9 @@ static int cfg80211_rtw_start_ap(struct wiphy *wiphy, struct net_device *ndev,
 
 	rtw_mi_scan_abort(adapter, _TRUE);
 	rtw_mi_buddy_set_scan_deny(adapter, 300);
+#ifdef CONFIG_P2P
+	rtw_go_cache_reply(adapter, &settings->beacon, true);
+#endif
 	ret = rtw_add_beacon(adapter, settings->beacon.head, settings->beacon.head_len,
 		settings->beacon.tail, settings->beacon.tail_len);
 
@@ -5113,8 +5192,14 @@ static int cfg80211_rtw_change_beacon(struct wiphy *wiphy, struct net_device *nd
 	RTW_INFO(FUNC_NDEV_FMT"\n", FUNC_NDEV_ARG(ndev));
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0))
+#ifdef CONFIG_P2P
+	rtw_go_cache_reply(adapter, info, false);
+#endif
 	ret = rtw_add_beacon(adapter, info->head, info->head_len, info->tail, info->tail_len);
 #else
+#ifdef CONFIG_P2P
+	rtw_go_cache_reply(adapter, &info->beacon, false);
+#endif
 	ret = rtw_add_beacon(adapter, info->beacon.head, info->beacon.head_len, info->beacon.tail, info->beacon.tail_len);
 #endif
 
