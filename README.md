@@ -9,6 +9,8 @@ An experimental Linux driver fork for the Realtek RTL8822CE PCIe adapter (`10ec:
 - A Fire TV Stick paired and displayed the Ubuntu desktop using GNOME Network Displays 0.99.0-5. The session selected 1920×1080 at 30 fps. The desktop was disconnected from its regular Wi-Fi network and idle power saving was disabled with `rtw_ips_mode=0`.
 - The application window became unresponsive during playback and logged repeated GTK errors. An earlier driver test logged a kernel warning in `cfg80211_ch_switch_notify`. This experimental build includes verbose management-frame diagnostics.
 
+See the [test findings](FINDINGS.md) for the idle power-saving comparison, pairing traces, and window freeze.
+
 ## Build
 
 Install `build-essential`, `bc` and the headers for the target kernel. From the repository root, run:
