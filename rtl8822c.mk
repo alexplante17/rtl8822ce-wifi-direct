@@ -1,4 +1,4 @@
-EXTRA_CFLAGS += -DCONFIG_RTL8822C
+ccflags-y += -DCONFIG_RTL8822C
 
 ifeq ($(CONFIG_MP_INCLUDED), y)
 ### 8822C Default Enable VHT MP HW TX MODE ###
